@@ -11,20 +11,18 @@ import com.intellij.lang.LanguageNamesValidation;
 import com.intellij.lang.refactoring.NamesValidator;
 import com.intellij.openapi.actionSystem.*;
 import com.intellij.openapi.actionSystem.ex.ActionUtil;
-import com.intellij.openapi.application.ApplicationManager;
+import com.intellij.openapi.application.ReadAction;
 import com.intellij.openapi.diagnostic.Logger;
 import com.intellij.openapi.editor.Editor;
 import com.intellij.openapi.editor.ScrollType;
 import com.intellij.openapi.fileEditor.ex.FileEditorManagerEx;
 import com.intellij.openapi.fileEditor.impl.EditorWindow;
-import com.intellij.openapi.progress.ProcessCanceledException;
 import com.intellij.openapi.progress.ProgressManager;
 import com.intellij.openapi.project.DumbService;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.popup.JBPopupFactory;
 import com.intellij.openapi.util.Computable;
 import com.intellij.openapi.util.TextRange;
-import com.intellij.openapi.util.registry.Registry;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiFile;
@@ -56,10 +54,6 @@ public class OpenInSplittedTabBaseAction extends AnAction {
         this.gotoDeclarationAction = new GotoDeclarationAction();
     }
 
-    private static int getUsagesPageSize() {
-        return Math.max(1, Registry.intValue("ide.usages.page.size", 100));
-    }
-
     private static boolean startFindUsages(@NotNull Editor editor, @NotNull Project project, PsiElement element) {
         if (element == null) {
             return false;
@@ -70,13 +64,13 @@ public class OpenInSplittedTabBaseAction extends AnAction {
             DumbService.getInstance(project).showDumbModeNotification(ActionUtil.getUnavailableMessage(name, false));
         } else {
             RelativePoint popupPosition = JBPopupFactory.getInstance().guessBestPopupLocation(editor);
-            new ShowUsagesAction().startFindUsages(element, popupPosition, editor, getUsagesPageSize());
+            new ShowUsagesAction().startFindUsages(element, popupPosition, editor); //, getUsagesPageSize());
         }
         return true;
     }
 
     public void actionPerformed(AnActionEvent e) {
-        PsiFile file = e.getData(LangDataKeys.PSI_FILE);
+        PsiFile file = e.getData(CommonDataKeys.PSI_FILE);
         Editor editor = e.getData(PlatformDataKeys.EDITOR);
 
         if (file == null || editor == null) {
@@ -209,7 +203,7 @@ public class OpenInSplittedTabBaseAction extends AnAction {
     }
 
     private static void scrollToTarget(PsiElement target, EditorWindow nextWindowPane) {
-        // defer the scrolling of the new tab, otherwise the scrolling may not work properly
+      // defer the scrolling of the new tab, otherwise the scrolling may not work properly
         Timer delayingScrollToCaret = new Timer(10, actionEvent -> {
             if (!nextWindowPane.isShowing()) {
                 scrollToTarget(target, nextWindowPane);
@@ -217,8 +211,10 @@ public class OpenInSplittedTabBaseAction extends AnAction {
                 nextWindowPane.setAsCurrentWindow(true);
                 Editor selectedTextEditor = nextWindowPane.getManager().getSelectedTextEditor();
                 if (selectedTextEditor != null) {
-                    selectedTextEditor.getCaretModel().moveToOffset(target.getTextOffset());
-                    selectedTextEditor.getScrollingModel().scrollToCaret(ScrollType.CENTER);
+                    ReadAction.run(() -> {
+                        selectedTextEditor.getCaretModel().moveToOffset(target.getTextOffset());
+                        selectedTextEditor.getScrollingModel().scrollToCaret(ScrollType.CENTER);
+                    });
                 }
             }
         });
@@ -227,8 +223,13 @@ public class OpenInSplittedTabBaseAction extends AnAction {
     }
 
     @Override
+    public @NotNull ActionUpdateThread getActionUpdateThread() {
+        return ActionUpdateThread.BGT;
+    }
+
+    @Override
     public void update(@NotNull AnActionEvent e) {
-        PsiFile file = e.getData(LangDataKeys.PSI_FILE);
+        PsiFile file = e.getData(CommonDataKeys.PSI_FILE);
         Editor editor = e.getData(PlatformDataKeys.EDITOR);
 
         if (file == null || editor == null) {
@@ -282,21 +283,21 @@ public class OpenInSplittedTabBaseAction extends AnAction {
      */
     @Nullable
     private PsiElement[] getTargets(Editor editor, Project project, int offset) {
-
-        PsiElement[] allTargetElements = underModalProgress(project, () ->
-                GotoDeclarationAction.findAllTargetElements(project, editor, offset));
-        return allTargetElements;
+        return ReadAction.compute(() ->
+          GotoDeclarationAction.findAllTargetElements(project, editor, offset)
+        );
     }
 
     private static <T> T underModalProgress(@NotNull Project project,
-                                            @NotNull Computable<T> computable) throws ProcessCanceledException {
-        return ProgressManager.getInstance().runProcessWithProgressSynchronously(() -> {
-            DumbService.getInstance(project).setAlternativeResolveEnabled(true);
-            try {
-                return ApplicationManager.getApplication().runReadAction(computable);
-            } finally {
-                DumbService.getInstance(project).setAlternativeResolveEnabled(false);
-            }
-        }, "Resolving Reference...", true, project);
+                                            @NotNull Computable<T> computable) {
+        return DumbService.getInstance(project).withAlternativeResolveEnabled(() ->
+          ProgressManager.getInstance().runProcessWithProgressSynchronously(
+            () -> computable.compute(),
+            "Resolving Reference...",
+            true,
+            project
+          )
+        );
     }
+
 }

@@ -1,7 +1,7 @@
 <idea-plugin version="2">
     <id>org.para.plugin.openInSplittedTab</id>
     <name>Open in splitted tab</name>
-    <version>0.2.1</version>
+    <version>0.2.2</version>
     <vendor email="raise.rescue@gmail.com" url="https://www.github.com/parallaxe">Hendrik von Prince</vendor>
 
     <description><![CDATA[
@@ -52,7 +52,7 @@
     </change-notes>
 
     <!-- please see http://confluence.jetbrains.com/display/IDEADEV/Build+Number+Ranges for description -->
-    <idea-version since-build="131"/>
+    <idea-version since-build="251"/>
 
     <!-- please see http://confluence.jetbrains.com/display/IDEADEV/Plugin+Compatibility+with+IntelliJ+Platform+Products
          on how to target different products -->
